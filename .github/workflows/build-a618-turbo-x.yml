@@ -1,0 +1,58 @@
+name: Build Turnip A618 Turbo X
+
+on:
+  workflow_dispatch:
+    inputs:
+      mesa_commit:
+        description: "Full 40-hex Mesa commit to build"
+        type: string
+        default: "8e3d04e2f43534626f4da7ebb71e363e4bc3071c"
+      tag:
+        description: "Version label for the package"
+        type: string
+        default: "v27.0.0-20261230-A618-Turbo-X"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          { grep -rl packages.microsoft.com /etc/apt/sources.list.d/ 2>/dev/null || true; } | xargs -r sudo rm -f
+          sudo apt-get update || { sleep 15; sudo apt-get update; }
+          sudo apt-get install -y ninja-build patchelf unzip flex bison git perl python3-pip glslang-tools curl zip patch
+          pip3 install --break-system-packages meson==1.12.1 mako
+
+      - name: Build
+        env:
+          MESA_COMMIT: ${{ inputs.mesa_commit }}
+          BUILD_VERSION: ${{ github.run_number }}
+          EXTRA_SCRIPT: patches/apply_mtr_pwr_max_a618.py:patches/apply_a618_vs_no_preamble.py
+          META_NAME: "Mesa Turnip ${{ inputs.tag }}"
+          META_DESC: "Adreno 618 (A6xx) Turbo-X build: exact Turbo base (Mesa 8e3d04e2, -O3 + ThinLTO + -fno-plt, standard A6xx patches, KGSL PWR_MAX max clock) plus A618 VS no-preamble: vertex shaders compute uniform math in the main shader across all threads instead of a single-thread getone preamble before every draw. Default autotune and LRZ unchanged. Runs hot and drains battery faster."
+        run: |
+          chmod +x build_turnip.sh
+          ./build_turnip.sh
+
+      - name: Rename ZIP
+        run: |
+          SRC=$(ls turnip_workdir/mesa-turnip-*.zip | head -1)
+          OUT="Turnip-${{ inputs.tag }}.zip"
+          cp "$SRC" "$OUT"
+          ls -la "$OUT"
+          sha256sum "$OUT"
+          unzip -l "$OUT"
+
+      - name: Upload driver ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: turnip-a618-turbo-x
+          path: Turnip-*.zip
+          retention-days: 14
