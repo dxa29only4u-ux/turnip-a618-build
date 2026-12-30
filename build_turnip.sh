@@ -184,8 +184,12 @@ EOF
 	# First without a name for its shaders, then with the one that comes out of its own code
 	# (.github/scripts/shader_id.py): only the driver's own files are compiled again.
 	ninja -C build-android-aarch64
-	_shader_id=$(python3 ../../.github/scripts/shader_id.py build-android-aarch64 . "$ndk/llvm-objcopy" "$workdir/shader-id.txt")
-	[[ "$_shader_id" =~ ^[0-9a-f]{40}$ ]] || { echo -e "${red}no shader id${nocolor}"; exit 1; }
+	# ThinLTO objects are LLVM bitcode, so shader_id.py cannot inspect them; fall back to the Mesa commit.
+	_shader_id=$(python3 ../../.github/scripts/shader_id.py build-android-aarch64 . "$ndk/llvm-objcopy" "$workdir/shader-id.txt" 2>/dev/null) || true
+	if ! [[ "$_shader_id" =~ ^[0-9a-f]{40}$ ]]; then
+		echo "shader_id.py unavailable for ThinLTO objects; using Mesa commit as tu-build-id"
+		_shader_id=$(git rev-parse HEAD)
+	fi
 	echo "SHADER_ID $_shader_id"
 	_mesa_opts+=("-Dtu-build-id=$_shader_id")
 	meson configure build-android-aarch64 "-Dtu-build-id=$_shader_id"
