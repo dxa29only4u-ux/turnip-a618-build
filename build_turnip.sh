@@ -114,9 +114,10 @@ build_lib_for_android(){
 	export STRIP=llvm-strip
 	export OBJDUMP=llvm-objdump
 	export OBJCOPY=llvm-objcopy
-	export LDFLAGS="-fuse-ld=lld -flto=thin"
-	export CFLAGS="-D__ANDROID__ -O3 -fno-plt -flto=thin -Wno-error -Wno-deprecated-declarations -Wno-incompatible-pointer-types-discards-qualifiers -Wno-incompatible-pointer-types"
-	export CXXFLAGS="-D__ANDROID__ -O3 -fno-plt -flto=thin -Wno-error -Wno-deprecated-declarations -Wno-incompatible-pointer-types-discards-qualifiers -Wno-incompatible-pointer-types"
+	if [ "${LTO_MODE:-thin}" = "full" ]; then _lto="-flto"; else _lto="-flto=thin"; fi
+	export LDFLAGS="-fuse-ld=lld $_lto -Wl,-O2 -Wl,--icf=safe ${EXTRA_LD_FLAGS:-}"
+	export CFLAGS="-D__ANDROID__ -O3 -fno-plt $_lto ${EXTRA_ARCH_FLAGS:-} -Wno-error -Wno-deprecated-declarations -Wno-incompatible-pointer-types-discards-qualifiers -Wno-incompatible-pointer-types"
+	export CXXFLAGS="$CFLAGS"
 
 	GITHASH=$(git rev-parse --short HEAD)
 
@@ -171,6 +172,7 @@ EOF
 		-Degl=disabled
 		-Dplatform-sdk-version=36
 		-Dandroid-libbacktrace=disabled
+		-Dbackend_max_links=1
 	)
 	meson setup build-android-aarch64 \
 		--cross-file "android-aarch64.txt" \

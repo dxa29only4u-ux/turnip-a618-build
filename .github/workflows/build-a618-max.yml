@@ -1,0 +1,60 @@
+name: Build Turnip A618 Max
+
+on:
+  workflow_dispatch:
+    inputs:
+      mesa_commit:
+        description: "Full 40-hex Mesa commit to build"
+        type: string
+        default: "8e3d04e2f43534626f4da7ebb71e363e4bc3071c"
+      tag:
+        description: "Version label for the package"
+        type: string
+        default: "v27.0.0-20261228-r4-A618-Max"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          { grep -rl packages.microsoft.com /etc/apt/sources.list.d/ 2>/dev/null || true; } | xargs -r sudo rm -f
+          sudo apt-get update || { sleep 15; sudo apt-get update; }
+          sudo apt-get install -y ninja-build patchelf unzip flex bison git perl python3-pip glslang-tools curl zip patch
+          pip3 install --break-system-packages meson==1.12.1 mako
+
+      - name: Build
+        env:
+          MESA_COMMIT: ${{ inputs.mesa_commit }}
+          BUILD_VERSION: ${{ github.run_number }}
+          EXTRA_SCRIPT: patches/apply_mtr_pwr_max_a618.py
+          LTO_MODE: full
+          EXTRA_ARCH_FLAGS: "-mcpu=cortex-a76+lse -march=armv8.2-a+lse -fno-semantic-interposition -fno-asynchronous-unwind-tables -fno-unwind-tables"
+          META_NAME: "Mesa Turnip ${{ inputs.tag }}"
+          META_DESC: "Adreno 618 (A6xx) Max build: full LTO, -O3 -fno-plt, Cortex-A76/ARMv8.2-A+LSE target tuning, ICF, standard A6xx patches, plus KGSL PWR_MAX constraint locking the GPU to its highest clock. No GMEM forcing. Runs hot / drains battery faster."
+        run: |
+          chmod +x build_turnip.sh
+          ./build_turnip.sh
+
+      - name: Rename ZIP
+        run: |
+          SRC=$(ls turnip_workdir/mesa-turnip-*.zip | head -1)
+          OUT="Turnip-${{ inputs.tag }}.zip"
+          cp "$SRC" "$OUT"
+          ls -la "$OUT"
+          sha256sum "$OUT"
+          unzip -l "$OUT"
+
+      - name: Upload driver ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: turnip-a618-max
+          path: Turnip-*.zip
+          retention-days: 14
