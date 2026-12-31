@@ -1,0 +1,58 @@
+name: Build Turnip A618 Turbo X v744
+
+on:
+  workflow_dispatch:
+    inputs:
+      mesa_commit:
+        description: "Full 40-hex Mesa commit to build"
+        type: string
+        default: "8e3d04e2f43534626f4da7ebb71e363e4bc3071c"
+      tag:
+        description: "Version label for the package"
+        type: string
+        default: "v27.0.0-20261231-A618-Turbo-X-v744"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          { grep -rl packages.microsoft.com /etc/apt/sources.list.d/ 2>/dev/null || true; } | xargs -r sudo rm -f
+          sudo apt-get update || { sleep 15; sudo apt-get update; }
+          sudo apt-get install -y ninja-build patchelf unzip flex bison git perl python3-pip glslang-tools curl zip patch
+          pip3 install --break-system-packages meson==1.12.1 mako
+
+      - name: Build
+        env:
+          MESA_COMMIT: ${{ inputs.mesa_commit }}
+          BUILD_VERSION: ${{ github.run_number }}
+          EXTRA_SCRIPT: patches/apply_mtr_pwr_max_a618.py:patches/apply_a618_vs_no_preamble.py:patches/apply_gmem_prefer.py:patches/apply_a618_storage_ubwc.py
+          META_NAME: "Mesa Turnip ${{ inputs.tag }}"
+          META_DESC: "Adreno 618 (A6xx) Turbo-X-v744 build: exact Turbo-X base (Mesa 8e3d04e2, -O3 + ThinLTO + -fno-plt, PWR_MAX max clock, VS uniform math across all threads) plus, toward Qualcomm v744.12 efficiency: PREFER_GMEM default autotune (all sysmem fallbacks preserved) and opt-in A6xx storage-image UBWC (TU_A6XX_UBWC_STORAGE=1; default OFF because read+write UAVs pre-A7xx can corrupt until on-device validated). Runs hot / drains battery faster."
+        run: |
+          chmod +x build_turnip.sh
+          ./build_turnip.sh
+
+      - name: Rename ZIP
+        run: |
+          SRC=$(ls turnip_workdir/mesa-turnip-*.zip | head -1)
+          OUT="Turnip-${{ inputs.tag }}.zip"
+          cp "$SRC" "$OUT"
+          ls -la "$OUT"
+          sha256sum "$OUT"
+          unzip -l "$OUT"
+
+      - name: Upload driver ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: turnip-a618-turbo-x-v744
+          path: Turnip-*.zip
+          retention-days: 14
