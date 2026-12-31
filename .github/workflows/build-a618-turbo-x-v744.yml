@@ -34,9 +34,9 @@ jobs:
         env:
           MESA_COMMIT: ${{ inputs.mesa_commit }}
           BUILD_VERSION: ${{ github.run_number }}
-          EXTRA_SCRIPT: patches/apply_mtr_pwr_max_a618.py:patches/apply_a618_vs_no_preamble.py:patches/apply_gmem_prefer.py:patches/apply_a618_storage_ubwc.py
+          EXTRA_SCRIPT: patches/apply_mtr_pwr_max_a618.py:patches/apply_a618_vs_no_preamble.py:patches/apply_a618_storage_ubwc.py:patches/apply_a618_cs_grow.py
           META_NAME: "Mesa Turnip ${{ inputs.tag }}"
-          META_DESC: "Adreno 618 (A6xx) Turbo-X-v744 build: exact Turbo-X base (Mesa 8e3d04e2, -O3 + ThinLTO + -fno-plt, PWR_MAX max clock, VS uniform math across all threads) plus, toward Qualcomm v744.12 efficiency: PREFER_GMEM default autotune (all sysmem fallbacks preserved) and opt-in A6xx storage-image UBWC (TU_A6XX_UBWC_STORAGE=1; default OFF because read+write UAVs pre-A7xx can corrupt until on-device validated). Runs hot / drains battery faster."
+          META_DESC: "Adreno 618 (A6xx) Turbo-X-v744 build: exact Turbo-X base (Mesa 8e3d04e2, -O3 + ThinLTO + -fno-plt, PWR_MAX max clock, VS uniform math across all threads) plus opt-in A6xx storage-image UBWC (TU_A6XX_UBWC_STORAGE=1; default OFF: read+write UAVs pre-A7xx can corrupt until on-device validated) and a larger initial command stream (fewer grow-realloc mmap syscalls on CPU-heavy frames). No GMEM-autotune-forcing, no LRZ-keep/SAMESTATE. Runs hot / drains battery faster."
         run: |
           chmod +x build_turnip.sh
           ./build_turnip.sh

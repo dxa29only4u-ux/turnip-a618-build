@@ -51,6 +51,9 @@ existing A618 patches:
 - `apply_a618_vs_no_preamble.py` — vertex shaders skip the single-thread getone preamble.
 - (In `Turbo-X-LS` only) `apply_a618_lrz_samestate.py` — LRZ kept across passes
   (`TU_LRZ_KEEP`) + repeated-bind skip (`TU_SAMESTATE`).
+- (v744 variant adds, over Turbo-X) `apply_a618_storage_ubwc.py` (opt-in A6xx
+  storage-image UBWC) and `apply_a618_cs_grow.py` (larger initial command stream).
+  GMEM preference and LRZ/SAMESTATE are **not** part of v744 (scope decision).
 - Native Turnip architecture preserved; no Qualcomm binary code involved.
 
 ---
@@ -59,8 +62,8 @@ existing A618 patches:
 
 | Area | v744.12 (proprietary) | Turnip Turbo-X today | Reproducible in Turnip? |
 |------|----------------------|----------------------|--------------------------|
-| Color depth/image bandwidth | UBWC broadly on A6xx | UBWC only where Turnip's layout allows (see `apply_a618_ubwc_a6xx.py`) | **Partially — highest-value target.** A6xx UBWC is a HW feature; Turnip gates it based on format/usage. Our patch relaxes safe gates only. |
-| Render pass memory strategy | Autotuned GMEM-vs-sysmem, prefers GMEM | `TU_AUTOTUNE_ALGO` default `BANDWIDTH`; GMEM chosen per-pass with correctness fallbacks | **Yes.** Set default = `PREFER_GMEM` (safe: all sysmem fallbacks in `use_sysmem_rendering()` are preserved). |
+| Color depth/image bandwidth | UBWC broadly on A6xx | UBWC only where Turnip's layout allows (see `apply_a618_storage_ubwc.py`) | **Partially — highest-value target.** A6xx UBWC is a HW feature; Turnip gates it based on format/usage. Our patch adds an opt-in toggle to relax the storage-image gate (default OFF until on-device validated). |
+| Render pass memory strategy | Autotuned GMEM-vs-sysmem, prefers GMEM | `TU_AUTOTUNE_ALGO` default `BANDWIDTH`; GMEM chosen per-pass with correctness fallbacks | **Available but excluded from v744** (scope decision). `PREFER_GMEM` is safe (all sysmem fallbacks in `use_sysmem_rendering()` preserved); it is what `apply_gmem_prefer.py` enables in the Ultra variant. |
 | Binning passes (A6xx) | Many passes to bound overdraw/GMEM | **A6xx has a single binning pass** (`use_hw_binning()` = `binning_possible && binning_useful`); no multi-pass concept exists in Turnip for A6xx. `TU_DEBUG(FORCEBIN)` only forces a 2x2 tile grid. | **Not applicable to A6xx** — multi-pass binning is an A7xx+ (`concurrent binning`) idea. No patch possible; documented only. |
 | Depth rejection (LRZ) | Direction-tracked LRZ across/deferred passes | LRZ on, kept across passes only with `TU_LRZ_KEEP` | **Yes** (already in Turbo-X-LS). |
 | Vertex uniform math | In main shader, all threads | Preamble skipped for VS (no-preamble patch) | **Yes** (already in Turbo-X). |
