@@ -13,9 +13,9 @@ The v744 workflow (`build-a618-turbo-x-v744.yml`) builds on the exact Turbo-X ba
 
 and adds, which is the only thing v744 changes over Turbo-X:
 3. `apply_a618_storage_ubwc.py` — opt-in A6xx storage-image UBWC
-   (`TU_A6XX_UBWC_STORAGE`, default OFF).
+   (`TU_A6XX_UBWC_STORAGE`, default ON, experimental; `=0` disables).
 4. `apply_a618_ubwc_mutable.py` — opt-in A6xx mutable color-image UBWC
-   (`TU_A6XX_UBWC_MUTABLE`, default OFF).
+   (`TU_A6XX_UBWC_MUTABLE`, default ON, experimental; `=0` disables).
 5. `apply_a618_cs_grow.py` — larger initial command stream (16 KiB → 64 KiB for the
    main IB1 and the per-draw draw CS).
 
@@ -29,8 +29,8 @@ The plain `build-a618-turbo-x.yml` workflow is untouched; the variants are isola
 |------|--------|-----------------|---------|
 | `src/freedreno/ir3/ir3_nir.c` (via `apply_a618_vs_no_preamble.py`) | VS skips the single-thread getone preamble; uniform math runs across all threads | all gens (compiler->has_preamble, gen>=6) | ON (semantic no-op) |
 | `src/freedreno/vulkan/tu_knl_kgsl.cc` (via `apply_mtr_pwr_max_a618.py`) | KGSL `PWR_MAX` context power constraint | any KGSL device | ON (power, not rendering) |
-| `src/freedreno/vulkan/tu_image.cc` (via `apply_a618_storage_ubwc.py`) | relax the pre-A7xx storage-image UBWC gate behind `tu_a6xx_ubwc_storage()` | only pre-A7xx (i.e. A6xx, incl. 618: `supports_uav_ubwc` is false only there) | OFF (experimental) |
-| `src/freedreno/vulkan/tu_image.cc` (via `apply_a618_ubwc_mutable.py`) | keep UBWC for mutable color images when every view format is same-cpp and individually UBWC-capable, behind `tu_a6xx_ubwc_mutable()` | pre-A7xx (`!ubwc_all_formats_compatible`, i.e. A6xx) | OFF (experimental) |
+| `src/freedreno/vulkan/tu_image.cc` (via `apply_a618_storage_ubwc.py`) | relax the pre-A7xx storage-image UBWC gate behind `tu_a6xx_ubwc_storage()` | only pre-A7xx (i.e. A6xx, incl. 618: `supports_uav_ubwc` is false only there) | **ON** (experimental; `=0` off) |
+| `src/freedreno/vulkan/tu_image.cc` (via `apply_a618_ubwc_mutable.py`) | keep UBWC for mutable color images when every view format is same-cpp and individually UBWC-capable, behind `tu_a6xx_ubwc_mutable()` | pre-A7xx (`!ubwc_all_formats_compatible`, i.e. A6xx) | **ON** (experimental; `=0` off) |
 | `src/freedreno/vulkan/tu_cmd_buffer.cc` (via `apply_a618_cs_grow.py`) | initial `cmd cs` + `draw_cs` size 4096 → 16384 dwords | all gens; generic CPU-overhead | ON (safe setpoint) |
 
 ## Investigation summary — what was ruled out (so the survey is honest)
@@ -50,12 +50,12 @@ The plain `build-a618-turbo-x.yml` workflow is untouched; the variants are isola
   `TU_CMD_DIRTY_DRAW_STATE`); no redundant-emission constant to tune.
 
 ## Risks / what must be validated on-device (not done here — no GPU)
-- **Storage UBWC (why it defaults OFF)**: Mesa's own comment at the gate says pre-A7xx
+- **Storage UBWC (ON by default now, but experimental)**: Mesa's own comment at the gate says pre-A7xx
   UBWC for storage is only valid for readonly/writeonly bindings; Freedreno cannot know
   the per-binding access or decompress on the fly, so a read+write UAV can **corrupt
   rendered images**. Flip ON only after the UBWC correctness test in
   `INVESTIGATION-v744-vs-turbo-x-benchmark.md` §5.
-- **Mutable-image UBWC (why it defaults OFF)**: only kept when all view formats are
+- **Mutable-image UBWC (ON by default now, but experimental)**: only kept when all view formats are
   same-cpp and individually UBWC-capable (a shared blockwidth), but reinterpreting still
   needs care; the existing r8g8/swap checks still force linear when unsafe. Validate
   visually vs baseline before trusting.

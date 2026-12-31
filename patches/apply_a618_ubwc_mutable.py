@@ -17,9 +17,9 @@ UBWC-capable shares a single valid UBWC layout (same blockwidth; the existing
 r8g8 / swap checks below this block still disable it when reinterpretation is
 unsafe). Mesa already has the precise per-format check: format_list_ubwc_possible().
 
-This patch adds an opt-in toggle TU_A6XX_UBWC_MUTABLE (default 0 = upstream).
+This patch adds a toggle TU_A6XX_UBWC_MUTABLE (default 1 = experimental, set =0 to restore upstream).
 When enabled AND the format list is same-cpp and UBWC-capable, UBWC is kept for
-the mutable image instead of dropped. Default OFF because reinterpreting across
+the mutable image instead of dropped. Default ON (experimental) because reinterpreting across
 mismatched cpp or swap-intolerant formats can corrupt; validate on-device first.
 
 Idempotent, fails loudly if patterns move. Run from the Mesa tree root.
@@ -39,14 +39,14 @@ if GUARD in content:
 HELPER = """/* A618 TURBO-X v744: opt-in UBWC for mutable color images on pre-A7xx (TU_A6XX_UBWC_MUTABLE=1).
  * Only when every view format is same-bytes-per-pixel (=> same UBWC blockwidth) and individually
  * UBWC-capable is a shared UBWC layout valid; the r8g8/swap checks still disable it if unsafe.
- * Default OFF: mismatched-cpp reinterpretation can corrupt. */
+ * Default ON (experimental); set TU_A6XX_UBWC_MUTABLE=0 to restore. Mismatched-cpp reinterpretation can corrupt. */
 static inline bool
 tu_a6xx_ubwc_mutable(struct tu_device *dev,
                      const VkImageFormatListCreateInfo *fmt_list,
                      const VkImageCreateInfo *ci)
 {
    static int on = -1;
-   if (on < 0) { const char *e = getenv("TU_A6XX_UBWC_MUTABLE"); on = e ? atoi(e) : 0; }
+   if (on < 0) { const char *e = getenv("TU_A6XX_UBWC_MUTABLE"); on = e ? atoi(e) : 1; }
    if (!on || !fmt_list || !fmt_list->viewFormatCount)
       return false;
    unsigned base_cpp = util_format_get_blocksize(vk_format_to_pipe_format(ci->format));
@@ -75,7 +75,7 @@ old = """         } else if (!mutable_ubwc_fc) {
 """
 new = """         } else if (!mutable_ubwc_fc) {
             /* A618 TURBO-X v744: keep UBWC for a mutable color image when every view format is
-             * same-cpp and individually UBWC-capable (TU_A6XX_UBWC_MUTABLE=1, default OFF); the
+             * same-cpp and individually UBWC-capable (TU_A6XX_UBWC_MUTABLE=1, default ON); the
              * r8g8/swap checks below still disable it when reinterpretation is unsafe. */
             if (ubwc_enabled && tu_a6xx_ubwc_mutable(device, fmt_list, pCreateInfo)) {
                /* keep UBWC */

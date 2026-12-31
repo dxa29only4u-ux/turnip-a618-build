@@ -15,11 +15,11 @@ The gate is in ubwc_possible(), src/freedreno/vulkan/tu_image.cc:
 `supports_uav_ubwc` is false on all A6xx (Adreno 618 included), so today every
 storage image on A618 is uncompressed -> more GMEM/DRAM bandwidth than the blob.
 
-Why default OFF (do not flip blindly): per Mesa's own comment above this check,
+Why default ON only as an explicit experimental choice: per Mesa's own comment above this check,
 pre-A7xx UBWC for storage images is only valid for readonly/writeonly bindings;
 Freedreno can't know which image a binding corresponds to and can't decompress
 on the fly, so read+write UAVs can corrupt. This patch therefore only relaxes
-the gate behind an env toggle TU_A6XX_UBWC_STORAGE (default 0 = upstream).
+the gate behind an env toggle TU_A6XX_UBWC_STORAGE (default 1 = experimental, set =0 to restore upstream).
 
 Effect when enabled: storage images on A6xx get UBWC; potentially large
 bandwidth win on image-heavy games, requiring the on-device UBWC correctness
@@ -43,12 +43,12 @@ if GUARD in content:
 HELPER = """/* A618 TURBO-X v744: opt-in storage-image UBWC on pre-A7xx (TU_A6XX_UBWC_STORAGE=1).
  * UBWC for UAVs pre-A7xx is only safe for readonly/writeonly bindings; Turnip cannot
  * know the per-binding access and cannot decompress on the fly, so read+write UAVs can
- * corrupt. Default OFF -- validate on-device before trusting it. */
+ * corrupt. Default ON (experimental); set TU_A6XX_UBWC_STORAGE=0 to restore upstream. */
 static inline bool
 tu_a6xx_ubwc_storage(void)
 {
    static int on = -1;
-   if (on < 0) { const char *e = getenv("TU_A6XX_UBWC_STORAGE"); on = e ? atoi(e) : 0; }
+   if (on < 0) { const char *e = getenv("TU_A6XX_UBWC_STORAGE"); on = e ? atoi(e) : 1; }
    return on;
 }
 
