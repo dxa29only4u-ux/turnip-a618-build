@@ -34,9 +34,9 @@ jobs:
         env:
           MESA_COMMIT: ${{ inputs.mesa_commit }}
           BUILD_VERSION: ${{ github.run_number }}
-          EXTRA_SCRIPT: patches/apply_mtr_pwr_max_a618.py:patches/apply_a618_vs_no_preamble.py:patches/apply_a618_storage_ubwc.py:patches/apply_a618_ubwc_mutable.py:patches/apply_a618_cs_grow.py
+          EXTRA_SCRIPT: patches/apply_mtr_pwr_max_a618.py:patches/apply_a618_vs_no_preamble.py:patches/apply_a618_storage_ubwc.py:patches/apply_a618_ubwc_mutable.py:patches/apply_a618_cs_grow.py:patches/apply_a618_vsc_pitch.py
           META_NAME: "Mesa Turnip ${{ inputs.tag }}"
-          META_DESC: "Adreno 618 (A6xx) Turbo-X-v744 build: exact Turbo-X base (Mesa 8e3d04e2, -O3 + ThinLTO + -fno-plt, PWR_MAX max clock, VS uniform math across all threads) plus, toward v744.12 efficiency: A6xx storage-image UBWC and A6xx mutable color-image UBWC, both DEFAULT ON (experimental; set TU_A6XX_UBWC_STORAGE=0 / TU_A6XX_UBWC_MUTABLE=0 to disable), and a larger initial command stream (fewer grow-realloc mmap syscalls). No GMEM-autotune-forcing, no LRZ-keep/SAMESTATE. Experimental: pre-A7xx UBWC can corrupt some read+write images - validate visually. Runs hot / drains battery faster."
+          META_DESC: "Adreno 618 (A6xx) Turbo-X-v744 build: exact Turbo-X base (Mesa 8e3d04e2, -O3 + ThinLTO + -fno-plt, PWR_MAX max clock, VS uniform math across all threads) plus, toward v744.12 efficiency: A6xx storage-image UBWC and A6xx mutable color-image UBWC, both DEFAULT ON (experimental; set TU_A6XX_UBWC_STORAGE=0 / TU_A6XX_UBWC_MUTABLE=0 to disable), larger initial command streams (fewer grow-realloc mmap syscalls), and larger default VSC stream pitches (TU_A6XX_VSC_PITCH default 4; avoids mid-frame re-bin spikes under heavy scenes / many enemies). No GMEM-autotune-forcing, no LRZ-keep/SAMESTATE. Experimental: pre-A7xx UBWC can corrupt some read+write images - validate visually. Runs hot / drains battery faster."
         run: |
           chmod +x build_turnip.sh
           ./build_turnip.sh

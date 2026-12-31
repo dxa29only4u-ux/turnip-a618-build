@@ -18,6 +18,8 @@ and adds, which is the only thing v744 changes over Turbo-X:
    (`TU_A6XX_UBWC_MUTABLE`, default ON, experimental; `=0` disables).
 5. `apply_a618_cs_grow.py` — larger initial command stream (16 KiB → 64 KiB for the
    main IB1 and the per-draw draw CS).
+6. `apply_a618_vsc_pitch.py` — larger default VSC stream pitches (`TU_A6XX_VSC_PITCH`,
+   default 4×) to avoid mid-frame re-bin spikes under heavy scenes / many enemies.
 
 **Explicitly NOT in v744** (scope decision): GMEM/autotune forcing
 (`apply_gmem_prefer.py`) and LRZ-keep/repeated-bind skip (`apply_a618_lrz_samestate.py`).
@@ -32,6 +34,7 @@ The plain `build-a618-turbo-x.yml` workflow is untouched; the variants are isola
 | `src/freedreno/vulkan/tu_image.cc` (via `apply_a618_storage_ubwc.py`) | relax the pre-A7xx storage-image UBWC gate behind `tu_a6xx_ubwc_storage()` | only pre-A7xx (i.e. A6xx, incl. 618: `supports_uav_ubwc` is false only there) | **ON** (experimental; `=0` off) |
 | `src/freedreno/vulkan/tu_image.cc` (via `apply_a618_ubwc_mutable.py`) | keep UBWC for mutable color images when every view format is same-cpp and individually UBWC-capable, behind `tu_a6xx_ubwc_mutable()` | pre-A7xx (`!ubwc_all_formats_compatible`, i.e. A6xx) | **ON** (experimental; `=0` off) |
 | `src/freedreno/vulkan/tu_cmd_buffer.cc` (via `apply_a618_cs_grow.py`) | larger initial command streams: grow streams 4096→16384 dwords, tile store 2048→8192 (`sub_cs` SUB_STREAM left) | all gens; generic CPU-overhead | ON (safe setpoint) |
+| `src/freedreno/vulkan/tu_device.cc` (via `apply_a618_vsc_pitch.py`) | larger default VSC stream pitches (draw 0x1000→0x4000, prim 0x4000→0x10000, x4; `TU_A6XX_VSC_PITCH` scales, 1=upstream) | A6xx (VSC binning); frame-time stability under heavy scenes | ON (tunable) |
 
 ## Investigation summary — what was ruled out (so the survey is honest)
 - **GMEM preference / LRZ-keep / SAMESTATE**: available and safe, but excluded from
@@ -62,6 +65,10 @@ The plain `build-a618-turbo-x.yml` workflow is untouched; the variants are isola
 - **Initial CS bump**: no correctness risk; the only question is up-front BO memory
   (tu_cs allocates lazily and keeps the largest BO on reset). Validate for any memory
   regression on very small workloads.
+- **VSC pitch (frame-time stability)**: no correctness risk (chip-agnostic size bump;
+  the overflow path stays intact and still doubles if it outgrows the new default).
+  Only tradeoff is VSC-buffer memory (draw/prim streams ×4; not GMEM). If frame-time
+  spikes persist in even heavier scenes, raise `TU_A6XX_VSC_PITCH` (e.g. =8).
 
 ## Verified vs expected / buildable-state status
 - **Verified-by-construction**: all four scripts apply cleanly on the exact pinned tree
@@ -78,7 +85,7 @@ The plain `build-a618-turbo-x.yml` workflow is untouched; the variants are isola
 - Analysis (verified vs assumed, blob source status): `INVESTIGATION-v744-vs-turbo-x.md`
 - Before/after protocol (measured vs expected): `INVESTIGATION-v744-vs-turbo-x-benchmark.md`
 - Patches: `apply_a618_storage_ubwc.py`, `apply_a618_ubwc_mutable.py`,
-  `apply_a618_cs_grow.py` (new); `apply_mtr_pwr_max_a618.py`,
-  `apply_a618_vs_no_preamble.py` (Turbo-X base, reused)
+  `apply_a618_cs_grow.py`, `apply_a618_vsc_pitch.py` (new);
+  `apply_mtr_pwr_max_a618.py`, `apply_a618_vs_no_preamble.py` (Turbo-X base, reused)
 - Variant workflow: `.github/workflows/build-a618-turbo-x-v744.yml`
 - This document: `README-v744.md`
