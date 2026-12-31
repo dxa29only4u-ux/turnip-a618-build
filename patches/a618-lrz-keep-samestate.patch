@@ -1,0 +1,145 @@
+diff --git a/src/freedreno/vulkan/tu_cmd_buffer.cc b/src/freedreno/vulkan/tu_cmd_buffer.cc
+index bae6029..72dc727 100644
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -4760,6 +4760,16 @@ tu_cmd_end_dynamic_state(struct tu_cmd_buffer *cmd, struct tu_cs *cs,
+    tu_cs_emit_draw_state(&cmd->draw_cs, TU_DRAW_STATE_DYNAMIC + id, cmd->state.dynamic_state[id]);
+ }
+ 
++/* TU_SAMESTATE (default 1, 0 = upstream): a bind that repeats what is already bound (the same descriptor sets with no dynamic offsets, the same
++ * vertex buffers, the same push constant bytes) leaves the state alone, so the next draw does not rebuild its draw-state groups */
++static inline bool
++tu_samestate(void)
++{
++   static int on = -1;
++   if (on < 0) { const char *e = getenv("TU_SAMESTATE"); on = e ? atoi(e) : 1; }
++   return on;
++}
++
+ VKAPI_ATTR void VKAPI_CALL
+ tu_CmdBindVertexBuffers2(VkCommandBuffer commandBuffer,
+                          uint32_t firstBinding,
+@@ -4772,6 +4782,24 @@ tu_CmdBindVertexBuffers2(VkCommandBuffer commandBuffer,
+    VK_FROM_HANDLE(tu_cmd_buffer, cmd, commandBuffer);
+    struct tu_cs cs;
+ 
++   if (tu_samestate() && firstBinding + bindingCount <= cmd->state.max_vbs_bound) {
++      bool same = true;
++      for (uint32_t i = 0; i < bindingCount && same; i++) {
++         uint64_t base = 0; uint32_t size = 0;
++         if (pBuffers[i] != VK_NULL_HANDLE) {
++            struct tu_buffer *buf = tu_buffer_from_handle(pBuffers[i]);
++            base = vk_buffer_address(&buf->vk, pOffsets[i]);
++            size = vk_buffer_range(&buf->vk, pOffsets[i], pSizes ? pSizes[i] : VK_WHOLE_SIZE);
++         }
++         same = cmd->state.vb[firstBinding + i].base == base && cmd->state.vb[firstBinding + i].size == size;
++      }
++      if (same) {
++         if (pStrides)
++            vk_cmd_set_vertex_binding_strides(&cmd->vk, firstBinding, bindingCount, pStrides);
++         return;
++      }
++   }
++
+    cmd->state.max_vbs_bound = MAX2(
+       cmd->state.max_vbs_bound, firstBinding + bindingCount);
+ 
+@@ -4966,6 +4994,20 @@ tu_bind_descriptor_sets(struct tu_cmd_buffer *cmd,
+    struct tu_descriptor_state *descriptors_state =
+       tu_get_descriptors_state(cmd, bind_point);
+ 
++   if (tu_samestate() && info->dynamicOffsetCount == 0 &&
++       info->firstSet + info->descriptorSetCount <= descriptors_state->max_sets_bound) {
++      bool same = true;
++      for (unsigned i = 0; i < info->descriptorSetCount && same; ++i) {
++         VK_FROM_HANDLE(tu_descriptor_set, set, info->pDescriptorSets[i]);
++         unsigned idx = i + info->firstSet;
++         same = set && descriptors_state->sets[idx] == set &&
++                descriptors_state->set_iova[idx] == (set->va | BINDLESS_DESCRIPTOR_64B) &&
++                !set->layout->has_inline_uniforms && !set->layout->dynamic_offset_size;
++      }
++      if (same)
++         return;
++   }
++
+    descriptors_state->max_sets_bound =
+       MAX2(descriptors_state->max_sets_bound,
+            info->firstSet + info->descriptorSetCount);
+@@ -5525,6 +5567,10 @@ tu_CmdPushConstants2KHR(VkCommandBuffer commandBuffer,
+                         const VkPushConstantsInfoKHR *pPushConstantsInfo)
+ {
+    VK_FROM_HANDLE(tu_cmd_buffer, cmd, commandBuffer);
++   if (tu_samestate() &&
++       !memcmp(reinterpret_cast<char *>(cmd->push_constants) + pPushConstantsInfo->offset,
++               pPushConstantsInfo->pValues, pPushConstantsInfo->size))
++      return;
+    memcpy(reinterpret_cast<char *>(cmd->push_constants) + pPushConstantsInfo->offset,
+           pPushConstantsInfo->pValues, pPushConstantsInfo->size);
+    cmd->state.dirty |= TU_CMD_DIRTY_SHADER_CONSTS;
+diff --git a/src/freedreno/vulkan/tu_lrz.cc b/src/freedreno/vulkan/tu_lrz.cc
+index 92b2453..7259aa9 100644
+--- a/src/freedreno/vulkan/tu_lrz.cc
++++ b/src/freedreno/vulkan/tu_lrz.cc
+@@ -4,6 +4,7 @@
+  */
+ 
+ #include "tu_lrz.h"
++#include "fdl/freedreno_lrz_layout.h"
+ 
+ #include "common/freedreno_gpu_event.h"
+ #include "common/freedreno_lrz.h"
+@@ -908,16 +909,29 @@ tu_lrz_tiling_end(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
+    bool disable_for_next_rp =
+       cmd->state.rp.lrz_disable_for_next_rp ||
+       (cmd->state.lrz.valid_at_start && !cmd->state.lrz.valid);
++   /* TU_LRZ_KEEP (default 1, 0 = upstream): keep LRZ alive across render passes.
++    * - The "direction not set" rule below counts a draw that wrote the GPU direction (dir_write) as setting it, not only a draw with an LRZ write.
++    * - When LRZ would be invalidated for the next pass and the LRZ buffer has fully-covering fast-clear flags, they are cleared instead (every block
++    *   "nothing known", direction unset), so the next pass starts with a valid, empty LRZ instead of none until the next depth clear.
++    */
++   static int keep = -1;
++   if (keep < 0) { const char *e = getenv("TU_LRZ_KEEP"); keep = e ? atoi(e) : 1; }
+    /* If the render pass writes depth (with direction) but doesn't set
+     * direction on the GPU, the LRZ buffer cannot be used in subsequent
+     * render passes because the direction information is lost.
+     */
+    if (!cmd->state.lrz.gpu_dir_set &&
+-       cmd->state.lrz.prev_direction != TU_LRZ_UNKNOWN) {
++       cmd->state.lrz.prev_direction != TU_LRZ_UNKNOWN &&
++       !(keep && cmd->state.lrz.dir_written)) {
+       disable_for_next_rp = true;
+    }
+ 
+-   if (cmd->state.lrz.gpu_dir_tracking && disable_for_next_rp) {
++   bool reseed = keep && cmd->state.lrz.gpu_dir_tracking && disable_for_next_rp && cmd->state.lrz.fast_clear &&
++                 cmd->state.lrz.image_view && fdl6_lrz_fc_fully_covered(&cmd->state.lrz.image_view->image->lrz_layout);
++   if (reseed) {
++      tu_emit_event_write<CHIP>(cmd, cs, FD_LRZ_CLEAR);
++      tu_emit_event_write<CHIP>(cmd, cs, FD_LRZ_FLUSH);
++   } else if (cmd->state.lrz.gpu_dir_tracking && disable_for_next_rp) {
+       tu6_write_lrz_reg(cmd, cs, A6XX_GRAS_LRZ_VIEW_INFO(
+          .base_layer = 0b11111111111,
+          .layer_count = 0b11111111111,
+@@ -1558,6 +1572,9 @@ tu6_calculate_lrz_state(struct tu_cmd_buffer *cmd,
+        cmd->state.lrz.prev_direction != TU_LRZ_UNKNOWN) {
+       cmd->state.lrz.gpu_dir_set = true;
+    }
++   if (cmd->state.lrz.enabled && gras_lrz_cntl.dir_write &&
++       cmd->state.lrz.prev_direction != TU_LRZ_UNKNOWN)
++      cmd->state.lrz.dir_written = true;
+ 
+    return gras_lrz_cntl;
+ }
+
+diff --git a/src/freedreno/vulkan/tu_lrz.h b/src/freedreno/vulkan/tu_lrz.h
+index c475655..5c8b77e 100644
+--- a/src/freedreno/vulkan/tu_lrz.h
++++ b/src/freedreno/vulkan/tu_lrz.h
+@@ -44,6 +44,7 @@ struct tu_lrz_state
+    /* Continue using old LRZ state (LOAD_OP_LOAD of depth) */
+    bool reuse_previous_state : 1;
+    bool gpu_dir_set : 1;
++   bool dir_written : 1;   /* a draw of the pass wrote the GPU direction (dir_write) */
+ 
+    bool color_written_with_z_test : 1;
+    bool has_lrz_write_with_skipped_color_writes : 1;
