@@ -31,7 +31,7 @@ The plain `build-a618-turbo-x.yml` workflow is untouched; the variants are isola
 | `src/freedreno/vulkan/tu_knl_kgsl.cc` (via `apply_mtr_pwr_max_a618.py`) | KGSL `PWR_MAX` context power constraint | any KGSL device | ON (power, not rendering) |
 | `src/freedreno/vulkan/tu_image.cc` (via `apply_a618_storage_ubwc.py`) | relax the pre-A7xx storage-image UBWC gate behind `tu_a6xx_ubwc_storage()` | only pre-A7xx (i.e. A6xx, incl. 618: `supports_uav_ubwc` is false only there) | **ON** (experimental; `=0` off) |
 | `src/freedreno/vulkan/tu_image.cc` (via `apply_a618_ubwc_mutable.py`) | keep UBWC for mutable color images when every view format is same-cpp and individually UBWC-capable, behind `tu_a6xx_ubwc_mutable()` | pre-A7xx (`!ubwc_all_formats_compatible`, i.e. A6xx) | **ON** (experimental; `=0` off) |
-| `src/freedreno/vulkan/tu_cmd_buffer.cc` (via `apply_a618_cs_grow.py`) | initial `cmd cs` + `draw_cs` size 4096 → 16384 dwords | all gens; generic CPU-overhead | ON (safe setpoint) |
+| `src/freedreno/vulkan/tu_cmd_buffer.cc` (via `apply_a618_cs_grow.py`) | larger initial command streams: grow streams 4096→16384 dwords, tile store 2048→8192 (`sub_cs` SUB_STREAM left) | all gens; generic CPU-overhead | ON (safe setpoint) |
 
 ## Investigation summary — what was ruled out (so the survey is honest)
 - **GMEM preference / LRZ-keep / SAMESTATE**: available and safe, but excluded from
